@@ -51,7 +51,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const userRoles = (data ?? []).map((r) => r.role as AppRole);
       setRoles(userRoles);
-      setIsPartner(userRoles.length > 0);
+      // Equipe = qualquer cargo, menos cliente do app e embaixadora (mesmo critério do eh_equipe no banco, 2026-12-08).
+      setIsPartner(userRoles.some((r) => !['cliente', 'ambassador'].includes(String(r))));
       setIsAdmin(userRoles.includes('admin'));
       setLoading(false);
     };

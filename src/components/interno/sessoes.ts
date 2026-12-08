@@ -24,7 +24,7 @@ export const SESSOES: Sessao[] = [
     nome: 'Marketing',
     descricao: 'Redes sociais, WhatsApp, campanhas e landing page.',
     icone: Megaphone,
-    chaves: ['dashboard', 'referencias', 'landing', 'chat', 'social_media', 'comentarios', 'automacoes', 'whatsapp', 'ads', 'blueticket', 'prive', 'zig_tickets'],
+    chaves: ['dashboard', 'referencias', 'landing', 'embaixadoras', 'chat', 'social_media', 'comentarios', 'automacoes', 'whatsapp', 'ads', 'blueticket', 'prive', 'zig_tickets'],
   },
   {
     id: 'vendedores',

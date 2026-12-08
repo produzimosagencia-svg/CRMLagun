@@ -70,6 +70,7 @@ const InternoGrafosLista = lazy(() => import("./pages/interno/InternoGrafosLista
 const InternoDados = lazy(() => import("./pages/interno/InternoDados.tsx"));
 const InternoLanding = lazy(() => import("./pages/interno/InternoLanding.tsx"));
 const InternoLounges = lazy(() => import("./pages/interno/InternoLounges.tsx"));
+const InternoEmbaixadoras = lazy(() => import("./pages/interno/InternoEmbaixadoras.tsx"));
 const LoungesPage = lazy(() => import("./pages/LoungesPage.tsx"));
 const InternoCalendario = lazy(() => import("./pages/interno/InternoCalendario.tsx"));
 const InternoAutomacoes = lazy(() => import("./pages/interno/InternoAutomacoes.tsx"));
@@ -186,6 +187,8 @@ createRoot(document.getElementById("root")!).render(
           <Route path="dados" element={<InternoDados />} />
           <Route path="landing" element={<InternoLanding />} />
           <Route path="lounges" element={<InternoLounges />} />
+          <Route path="embaixadoras" element={<Navigate to="/interno/embaixadoras/visao-geral" replace />} />
+          <Route path="embaixadoras/:aba" element={<InternoEmbaixadoras />} />
           <Route path="calendario" element={<InternoCalendario />} />
           <Route path="marketing" element={<InternoMarketing />}>
             <Route index element={null} />

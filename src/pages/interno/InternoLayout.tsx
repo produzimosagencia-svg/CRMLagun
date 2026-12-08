@@ -9,7 +9,9 @@ import {
   TrendingUp, MessagesSquare, ShoppingCart, RotateCcw, MousePointerClick, Zap, Crown, Database, Activity, Clock,
   type LucideIcon,
   Handshake, BadgeDollarSign, Target, UserPlus, Wallet, History,
+  Gem, CheckSquare, CalendarDays, Store, Settings2, ScanLine, Banknote,
 } from 'lucide-react';
+import { useAmbOperador } from '@/components/interno/embaixadoras/base';
 import SplashScreen from '@/components/SplashScreen';
 import { AberturaSistema, SinalPaginaPronta, deveMostrarAbertura } from '@/components/interno/AberturaSistema';
 import { EscolhaSessao } from '@/components/interno/EscolhaSessao';
@@ -99,6 +101,8 @@ function InternoLayoutConteudo() {
       .then(({ data }: { data: unknown }) => { if (vivo) setPodePagar(!!data); });
     return () => { vivo = false; };
   }, [user?.id]);
+  // Clube de Embaixadoras: só quem tem profiles.is_amb_operator (a RLS e as funções conferem de novo).
+  const ambOperador = useAmbOperador(user?.id) === true;
   const { isEnabled: isEnabledSetting } = useSidebarSettings();
   const isEnabled = (key: SidebarKey) => !DISABLED_SIDEBAR_MODULES.has(key) && isEnabledSetting(key);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -213,6 +217,22 @@ function InternoLayoutConteudo() {
       canSeeDesign && !canSeeHome && { key: 'referencias', label: 'Referências', icon: Sparkles, to: '/interno/marketing/referencias', isActive: startsWith('/interno/marketing/referencias') },
       canSeeHome && isEnabled('landing') && { key: 'landing', label: 'Landing Page', icon: Globe, to: '/interno/landing', isActive: startsWith('/interno/landing') },
       canSeeHome && { key: 'lounges', label: 'Lounges', icon: Armchair, to: '/interno/lounges', isActive: startsWith('/interno/lounges') },
+      ambOperador && {
+        key: 'embaixadoras', label: 'Embaixadoras', icon: Gem, to: '/interno/embaixadoras/visao-geral', isActive: startsWith('/interno/embaixadoras'),
+        children: [
+          { label: 'Visão geral', to: '/interno/embaixadoras/visao-geral', icon: LayoutDashboard },
+          { label: 'Aprovação', to: '/interno/embaixadoras/aprovacao', icon: CheckSquare },
+          { label: 'Eventos', to: '/interno/embaixadoras/eventos', icon: CalendarDays },
+          { label: 'Embaixadoras', to: '/interno/embaixadoras/embaixadoras', icon: Users },
+          { label: 'Loja e resgates', to: '/interno/embaixadoras/loja', icon: Store },
+          { label: 'Bônus Relâmpago', to: '/interno/embaixadoras/relampago', icon: Zap },
+          { label: 'Desafio da semana', to: '/interno/embaixadoras/desafio', icon: Target },
+          { label: 'Ranking do mês', to: '/interno/embaixadoras/ranking', icon: Trophy },
+          { label: 'Valores', to: '/interno/embaixadoras/valores', icon: Settings2 },
+          { label: 'Portaria', to: '/interno/embaixadoras/portaria', icon: ScanLine },
+          { label: 'Troca por dinheiro', to: '/interno/embaixadoras/saques', icon: Banknote },
+        ],
+      },
     ],
     // O que chega do público
     [
@@ -415,6 +435,7 @@ function InternoLayoutConteudo() {
     if (path === '/interno/base') return 'Base';
     if (path === '/interno/landing') return 'Landing Page';
     if (path === '/interno/lounges') return 'Lounges';
+    if (path.startsWith('/interno/embaixadoras')) return 'Embaixadoras';
     if (path === '/interno/calendario') return 'Calendário';
     if (path === '/interno/admin') return 'Admin';
     if (path === '/interno') return 'Home';
