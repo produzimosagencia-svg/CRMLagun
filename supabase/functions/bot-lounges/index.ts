@@ -32,6 +32,7 @@ import { confirmarPagamento, tick, tratarMensagem } from "./fluxo.ts";
 import { tratarSite } from "./site.ts";
 import type { Conversa, Entrada, Etapa, EventoInfo, Intencao, Porta, Reserva } from "./fluxo.ts";
 import type { Evento, Lounge, Saida } from "./textos.ts";
+import { comConsumo } from "./textos.ts";
 import { requireEquipe } from "../_shared/equipe.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -211,14 +212,14 @@ export function criarPorta(cfg: Cfg, opts: { siteTeste?: boolean } = {}): Porta 
 
   async function catalogo(eventId: string): Promise<Lounge[]> {
     const { data } = await sb.from("lagun_evento_lounges")
-      .select("preco, lounge:lagun_lounges!inner(id, codigo, nome, categoria, capacidade, minimo, inclui, ativo, ordem)")
+      .select("preco, consumo, capacidade, lounge:lagun_lounges!inner(id, codigo, nome, categoria, capacidade, minimo, inclui, ativo, ordem)")
       .eq("event_id", eventId);
     return ((data ?? []) as any[])
       .filter((r) => r.lounge?.ativo)
       .sort((a, b) => (a.lounge.ordem ?? 0) - (b.lounge.ordem ?? 0))
       .map((r) => ({
         id: r.lounge.id, codigo: r.lounge.codigo, nome: r.lounge.nome, categoria: r.lounge.categoria,
-        capacidade: r.lounge.capacidade, minimo: r.lounge.minimo, inclui: r.lounge.inclui ?? [], preco: Number(r.preco),
+        capacidade: r.capacidade ?? r.lounge.capacidade, minimo: Math.min(r.lounge.minimo, r.capacidade ?? r.lounge.capacidade), inclui: comConsumo(r.lounge.inclui ?? [], r.consumo), preco: Number(r.preco),
       }));
   }
   async function ocupados(eventIds: string[]): Promise<Set<string>> {
@@ -266,8 +267,9 @@ export function criarPorta(cfg: Cfg, opts: { siteTeste?: boolean } = {}): Porta 
     async lounge(id, eventId) {
       const { data: l } = await sb.from("lagun_lounges").select("id, codigo, nome, categoria, capacidade, minimo, inclui, preco").eq("id", id).maybeSingle();
       if (!l) return null;
-      const { data: el } = await sb.from("lagun_evento_lounges").select("preco").eq("event_id", eventId).eq("lounge_id", id).maybeSingle();
-      return { ...(l as any), inclui: (l as any).inclui ?? [], preco: Number(el?.preco ?? (l as any).preco) };
+      const { data: el } = await sb.from("lagun_evento_lounges").select("preco, consumo, capacidade").eq("event_id", eventId).eq("lounge_id", id).maybeSingle();
+      const cap = el?.capacidade ?? (l as any).capacidade;
+      return { ...(l as any), capacidade: cap, minimo: Math.min((l as any).minimo, cap), inclui: comConsumo((l as any).inclui ?? [], el?.consumo), preco: Number(el?.preco ?? (l as any).preco) };
     },
 
     async reserva(id) {

@@ -89,6 +89,32 @@ async function usuarioLogado(req: Request) {
   return data.user ?? null;
 }
 
+/** Procura um usuário do Auth pelo e-mail, página por página (listUsers sem perPage grande, que a API recusa). */
+async function usuarioPeloEmail(admin: ReturnType<typeof sb>, email: string): Promise<string | null> {
+  const alvo = email.toLowerCase();
+  for (let page = 1; page <= 50; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 100 });
+    if (error) { console.error("listUsers", error.message); return null; }
+    const u = data.users.find((x) => (x.email || "").toLowerCase() === alvo);
+    if (u) return u.id;
+    if (data.users.length < 100) return null;
+  }
+  return null;
+}
+
+/** Usuário de cliente ou embaixadora pelo telefone: acha o que já existe antes de tentar criar. */
+async function usuarioPeloTelefone(admin: ReturnType<typeof sb>, telefone: string, email: string, app: string): Promise<string> {
+  const { data: cli } = await admin.from("lagun_app_clientes").select("id").eq("telefone", telefone).limit(1).maybeSingle();
+  if (cli?.id) return cli.id;
+  const { data: amb } = await admin.from("ambassadors").select("user_id").eq("phone", telefone).limit(1).maybeSingle();
+  if (amb?.user_id) return amb.user_id;
+  const criado = await admin.auth.admin.createUser({ email, email_confirm: true, phone_confirm: true, user_metadata: { telefone, app } });
+  if (criado.data.user) return criado.data.user.id;
+  const existente = await usuarioPeloEmail(admin, email);
+  if (existente) return existente;
+  throw criado.error ?? new Error("Não foi possível criar o usuário.");
+}
+
 /** Perfil da equipe (profiles.telefone) com esse telefone, e o e-mail dele no Auth. */
 async function usuarioDaEquipePeloTelefone(admin: ReturnType<typeof sb>, telefone: string): Promise<{ id: string; email: string } | null> {
   const { data: perfis } = await admin.from("profiles").select("id, telefone").not("telefone", "is", null);
@@ -234,14 +260,10 @@ Deno.serve(async (req) => {
       if (equipe) { userId = equipe.id; email = equipe.email; }
       else {
         // Cliente: e-mail sintético por telefone.
-        const criado = await admin.auth.admin.createUser({ email, email_confirm: true, phone_confirm: true, user_metadata: { telefone, app: "cliente" } });
-        if (criado.data.user) userId = criado.data.user.id;
-        else {
-          // Já existe: acha pelo e-mail.
-          const lista = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-          userId = lista.data.users.find((u) => u.email === email)?.id ?? null;
-          if (!userId) throw criado.error ?? new Error("Não foi possível criar o usuário.");
-        }
+        userId = await usuarioPeloTelefone(admin, telefone, email, "cliente");
+        // O magic link sai pelo e-mail real do usuário (pode não ser o sintético).
+        const { data: au } = await admin.auth.admin.getUserById(userId);
+        if (au.user?.email) email = au.user.email;
       }
 
       const nome = typeof body.nome === "string" && body.nome.trim() ? body.nome.trim().slice(0, 80) : null;
@@ -291,13 +313,7 @@ Deno.serve(async (req) => {
       let userId: string | null = (await usuarioDaEquipePeloTelefone(admin, telefone))?.id ?? null;
       if (!userId) {
         const email = `${telefone}@${DOMINIO_EMAIL}`;
-        const criado = await admin.auth.admin.createUser({ email, email_confirm: true, phone_confirm: true, user_metadata: { telefone, app: "embaixadora" } });
-        userId = criado.data.user?.id ?? null;
-        if (!userId) {
-          const lista = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-          userId = lista.data.users.find((u) => u.email === email)?.id ?? null;
-          if (!userId) throw criado.error ?? new Error("Não foi possível criar o cadastro.");
-        }
+        userId = await usuarioPeloTelefone(admin, telefone, email, "embaixadora");
       }
       const { data: jaUser } = await admin.from("ambassadors").select("status").eq("user_id", userId).maybeSingle();
       if (jaUser) return json({ error: "Você já tem cadastro no programa." }, 409);
@@ -361,8 +377,7 @@ Deno.serve(async (req) => {
       const convite = await admin.auth.admin.inviteUserByEmail(email, { data: { full_name: nome, app: "bastidor" } });
       let convidadoId = convite.data.user?.id ?? null;
       if (!convidadoId) {
-        const lista = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-        convidadoId = lista.data.users.find((u) => (u.email || "").toLowerCase() === email)?.id ?? null;
+        convidadoId = await usuarioPeloEmail(admin, email);
         if (!convidadoId) return json({ error: convite.error?.message || "Não deu pra convidar." }, 400);
       }
       await admin.from("profiles").upsert({ id: convidadoId, full_name: nome, telefone: telefoneConvite, precisa_definir_senha: true }, { onConflict: "id" });
@@ -462,13 +477,7 @@ Deno.serve(async (req) => {
         if (!alvo) alvo = (await admin.from("lagun_app_clientes").select("id").eq("telefone", telefone).maybeSingle()).data?.id ?? null;
         const email = `${telefone}@${DOMINIO_EMAIL}`;
         if (!alvo) {
-          const criado = await admin.auth.admin.createUser({ email, email_confirm: true, phone_confirm: true, user_metadata: { telefone, app: "administracao" } });
-          if (criado.data.user) alvo = criado.data.user.id;
-          else {
-            const lista = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-            alvo = lista.data.users.find((u) => u.email === email)?.id ?? null;
-            if (!alvo) throw criado.error ?? new Error("Não foi possível criar o usuário.");
-          }
+          alvo = await usuarioPeloTelefone(admin, telefone, email, "administracao");
         }
         const { data: cli } = await admin.from("lagun_app_clientes").select("id").eq("id", alvo).maybeSingle();
         if (!cli) { const { error } = await admin.from("lagun_app_clientes").insert({ id: alvo, telefone, nome }); if (error) throw error; }

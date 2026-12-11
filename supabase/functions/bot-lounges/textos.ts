@@ -42,6 +42,13 @@ export function dataCurta(data: string): string {
 const maiuscula = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const quandoEvento = (e: Evento) => `${diaSemana(e.data)}, ${dataCurta(e.data)}`;
 
+/** Itens do lounge com a consumação da noite no lugar da do catálogo. */
+export function comConsumo(inclui: string[], consumo: unknown): string[] {
+  const v = Number(consumo);
+  if (!(v > 0)) return inclui;
+  return [`${reais(v)} de consumação`, ...inclui.filter((i) => !/consum/i.test(i))];
+}
+
 export function reais(v: number, centavos = false): string {
   return "R$ " + v.toLocaleString("pt-BR", { minimumFractionDigits: centavos ? 2 : 0, maximumFractionDigits: centavos ? 2 : 0 });
 }

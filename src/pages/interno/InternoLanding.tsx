@@ -28,6 +28,10 @@ interface LandingEvent {
 }
 
 interface LoungeOpcao { id: string; nome: string; capacidade: number; minimo: number; preco: number }
+// Valor cheio (preco) e consumação (consumo) do lounge na noite; null = em branco.
+// capacidade: pessoas no lounge nesta noite (começa com a do catálogo e pode ser trocada).
+type ValorLounge = { preco: number | null; consumo: number | null; capacidade: number | null };
+const vazio = (l: { capacidade: number }): ValorLounge => ({ preco: null, consumo: null, capacidade: l.capacidade });
 
 interface ParceiroOpcao { id: string; nome: string; telefone: string | null }
 
@@ -66,8 +70,9 @@ export default function InternoLanding() {
   const [parceirosEscolhidos, setParceirosEscolhidos] = useState<string[]>([]);
   // Lounges do app: catálogo (Admin) e os que abrem neste evento, com preço.
   const [lounges, setLounges] = useState<LoungeOpcao[]>([]);
-  const [loungesPorEvento, setLoungesPorEvento] = useState<Record<string, Record<string, number>>>({});
-  const [loungesEscolhidos, setLoungesEscolhidos] = useState<Record<string, number>>({});
+  const [loungesPorEvento, setLoungesPorEvento] = useState<Record<string, Record<string, ValorLounge>>>({});
+  // Valor de cada lounge aberto na noite: obrigatório e digitado no evento (base da precificação). null = em branco.
+  const [loungesEscolhidos, setLoungesEscolhidos] = useState<Record<string, ValorLounge>>({});
   const mobileInputRef = useRef<HTMLInputElement>(null);
   const desktopInputRef = useRef<HTMLInputElement>(null);
 
@@ -118,11 +123,12 @@ export default function InternoLanding() {
   
     const [{ data: cat }, { data: evl }] = await Promise.all([
       (supabase as any).from('lagun_lounges').select('id, nome, capacidade, minimo, preco').eq('ativo', true).order('ordem'),
-      (supabase as any).from('lagun_evento_lounges').select('event_id, lounge_id, preco'),
+      (supabase as any).from('lagun_evento_lounges').select('event_id, lounge_id, preco, consumo, capacidade'),
     ]);
-    setLounges(((cat ?? []) as any[]).map((l) => ({ ...l, preco: Number(l.preco) })));
-    const loungesEv: Record<string, Record<string, number>> = {};
-    for (const r of (evl ?? []) as any[]) (loungesEv[r.event_id] ??= {})[r.lounge_id] = Number(r.preco);
+    const catalogo = ((cat ?? []) as any[]).map((l) => ({ ...l, preco: Number(l.preco) }));
+    setLounges(catalogo);
+    const loungesEv: Record<string, Record<string, ValorLounge>> = {};
+    for (const r of (evl ?? []) as any[]) (loungesEv[r.event_id] ??= {})[r.lounge_id] = { preco: Number(r.preco), consumo: r.consumo == null ? null : Number(r.consumo), capacidade: r.capacidade == null ? (catalogo.find((l) => l.id === r.lounge_id)?.capacidade ?? null) : Number(r.capacidade) };
     setLoungesPorEvento(loungesEv);
   }
 
@@ -132,7 +138,7 @@ export default function InternoLanding() {
     setEditingId(null);
     setForm(emptyEvent);
     setParceirosEscolhidos([]);
-    setLoungesEscolhidos(Object.fromEntries(lounges.map((l) => [l.id, l.preco])));
+    setLoungesEscolhidos(Object.fromEntries(lounges.map((l) => [l.id, vazio(l)])));
     setModalOpen(true);
   }
 
@@ -154,7 +160,7 @@ export default function InternoLanding() {
       ingresso_a_partir: ev.ingresso_a_partir ?? null,
     });
     setParceirosEscolhidos(parceirosPorEvento[ev.id] || []);
-    setLoungesEscolhidos(loungesPorEvento[ev.id] ?? Object.fromEntries(lounges.map((l) => [l.id, l.preco])));
+    setLoungesEscolhidos(loungesPorEvento[ev.id] ?? Object.fromEntries(lounges.map((l) => [l.id, vazio(l)])));
     setModalOpen(true);
   }
 
@@ -177,6 +183,17 @@ export default function InternoLanding() {
       toast.error('Selecione os produtores parceiros do evento, ou marque "Sem parceiro".');
       return;
     }
+    // Regra dos lounges (Guilherme, 02/12): todo evento abre pelo menos um lounge
+    // e cada lounge aberto tem o valor digitado. É a base da precificação.
+    const abertos = Object.entries(loungesEscolhidos);
+    if (abertos.length === 0) { toast.error('Abra pelo menos um lounge e preencha o valor.'); return; }
+    const nomeL = (id: string) => lounges.find((l) => l.id === id)?.nome ?? 'lounge';
+    const semValor = abertos.filter(([, v]) => !(Number(v.preco) > 0) || !(Number(v.consumo) > 0)).map(([id]) => nomeL(id));
+    if (semValor.length) { toast.error(`Preencha o valor cheio e a consumação de: ${semValor.join(', ')}`); return; }
+    const semPessoas = abertos.filter(([, v]) => !Number.isInteger(Number(v.capacidade)) || !(Number(v.capacidade) >= 1 && Number(v.capacidade) <= 100)).map(([id]) => nomeL(id));
+    if (semPessoas.length) { toast.error(`Confira a quantidade de pessoas (1 a 100) de: ${semPessoas.join(', ')}`); return; }
+    const consumoAlto = abertos.filter(([, v]) => Number(v.consumo) > Number(v.preco)).map(([id]) => nomeL(id));
+    if (consumoAlto.length) { toast.error(`A consumação não pode passar do valor cheio: ${consumoAlto.join(', ')}`); return; }
     setSaving(true);
     const payload = {
       nome: form.nome.trim(),
@@ -218,7 +235,7 @@ export default function InternoLanding() {
       const { error: erroLounges } = await (supabase as any).from('lagun_evento_lounges').delete().eq('event_id', eventId);
       if (erroLounges) error = erroLounges;
       else {
-        const linhas = Object.entries(loungesEscolhidos).map(([lounge_id, preco]) => ({ event_id: eventId, lounge_id, preco }));
+        const linhas = Object.entries(loungesEscolhidos).map(([lounge_id, v]) => ({ event_id: eventId, lounge_id, preco: v.preco, consumo: v.consumo, capacidade: v.capacidade }));
         if (linhas.length > 0) ({ error } = await (supabase as any).from('lagun_evento_lounges').insert(linhas));
       }
     }
@@ -460,22 +477,32 @@ export default function InternoLanding() {
                       return (
                         <div key={l.id} className={`flex items-center gap-3 rounded-lg border px-3 py-2 ${aberto ? 'border-[#D9B14E]/60 bg-[#D9B14E]/5' : 'border-gray-200'}`}>
                           <input type="checkbox" checked={aberto} className="accent-[#D9B14E]"
-                            onChange={(e) => setLoungesEscolhidos((a) => { const n = { ...a }; if (e.target.checked) n[l.id] = l.preco; else delete n[l.id]; return n; })} />
+                            onChange={(e) => setLoungesEscolhidos((a) => { const n = { ...a }; if (e.target.checked) n[l.id] = vazio(l); else delete n[l.id]; return n; })} />
                           <div className="min-w-0 flex-1">
                             <p className="text-sm font-medium text-gray-800">{l.nome}</p>
-                            <p className="text-[11px] text-gray-400">{l.minimo === l.capacidade ? `${l.capacidade} pessoas` : l.capacidade - l.minimo === 1 ? `${l.minimo} ou ${l.capacidade} pessoas` : `${l.minimo} a ${l.capacidade} pessoas`}</p>
+                            <p className="text-[11px] text-gray-400">Padrão do catálogo: até {l.capacidade} pessoas</p>
                           </div>
-                          <label className="flex items-center gap-1 text-xs text-gray-500">R$
-                            <input type="number" min={0} step={50} disabled={!aberto} value={aberto ? loungesEscolhidos[l.id] : l.preco}
-                              onChange={(e) => setLoungesEscolhidos((a) => ({ ...a, [l.id]: Number(e.target.value) || 0 }))}
-                              className="w-24 rounded-md border border-gray-200 px-2 py-1 text-sm text-gray-800 disabled:opacity-40" />
-                          </label>
+                          {(['capacidade', 'preco', 'consumo'] as const).map((campo) => {
+                            const v = aberto ? loungesEscolhidos[l.id]?.[campo] : null;
+                            const ruim = aberto && (!(Number(v) > 0) || (campo === 'consumo' && Number(v) > Number(loungesEscolhidos[l.id]?.preco)) || (campo === 'capacidade' && (!Number.isInteger(Number(v)) || Number(v) > 100)));
+                            return (
+                              <label key={campo} className="flex flex-col text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+                                {campo === 'preco' ? 'Valor cheio' : campo === 'consumo' ? 'Consumação' : 'Pessoas'}
+                                <span className="flex items-center gap-1 text-xs font-normal normal-case text-gray-500">{campo !== 'capacidade' && 'R$'}
+                                  <input type="number" min={campo === 'capacidade' ? 1 : 0} step={campo === 'capacidade' ? 1 : 50} disabled={!aberto} required={aberto} placeholder={aberto ? (campo === 'capacidade' ? 'Qtd.' : 'Valor') : ''}
+                                    value={v ?? ''}
+                                    onChange={(e) => setLoungesEscolhidos((a) => ({ ...a, [l.id]: { ...(a[l.id] ?? vazio(l)), [campo]: e.target.value === '' ? null : Number(e.target.value) } }))}
+                                    className={`${campo === 'capacidade' ? 'w-16' : 'w-24'} rounded-md border px-2 py-1 text-sm text-gray-800 disabled:opacity-40 ${ruim ? 'border-red-300 bg-red-50' : 'border-gray-200'}`} />
+                                </span>
+                              </label>
+                            );
+                          })}
                         </div>
                       );
                     })}
                   </div>
                 )}
-                <p className="mt-1 text-[11px] text-gray-400">Consumação por lounge nesta noite. Desmarcado = não abre no app.</p>
+                <p className="mt-1 text-[11px] text-gray-400">Obrigatório em cada lounge aberto nesta noite: valor cheio e quanto dele vira consumação (ex.: R$ 5.000 com R$ 3.000 de consumação). Desmarcado = não abre no app.</p>
               </div>
 
               {/* Produtores parceiros (obrigatório escolher: parceiros ou "sem parceiro") */}

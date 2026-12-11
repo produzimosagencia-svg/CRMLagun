@@ -14,6 +14,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { confirmarPagamento, cpfValido } from "./fluxo.ts";
 import type { EventoInfo, Porta, Reserva } from "./fluxo.ts";
+import { comConsumo } from "./textos.ts";
 
 type Cfg = { site_ativo: boolean; site_chave_teste: string; hora_limite: string };
 export type DepsSite<C extends Cfg> = {
@@ -62,7 +63,7 @@ export async function tratarSite<C extends Cfg>(body: any, cfg: C, d: DepsSite<C
   async function loungesDoEvento(eventId: string) {
     const [{ data: abertos }, { data: res }] = await Promise.all([
       sb.from("lagun_evento_lounges")
-        .select("preco, lounge:lagun_lounges!inner(id, codigo, nome, categoria, capacidade, minimo, inclui, ativo, ordem)")
+        .select("preco, consumo, capacidade, lounge:lagun_lounges!inner(id, codigo, nome, categoria, capacidade, minimo, inclui, ativo, ordem)")
         .eq("event_id", eventId),
       sb.from("lagun_lounge_reservas").select("lounge_id, status")
         .eq("event_id", eventId).in("status", ["aguardando", "confirmada"]),
@@ -74,7 +75,7 @@ export async function tratarSite<C extends Cfg>(body: any, cfg: C, d: DepsSite<C
       .sort((a, b) => (a.lounge.ordem ?? 0) - (b.lounge.ordem ?? 0))
       .map((r) => ({
         id: r.lounge.id, codigo: r.lounge.codigo, nome: r.lounge.nome, categoria: r.lounge.categoria,
-        capacidade: r.lounge.capacidade, inclui: r.lounge.inclui ?? [], preco: Number(r.preco),
+        capacidade: r.capacidade ?? r.lounge.capacidade, inclui: comConsumo(r.lounge.inclui ?? [], r.consumo), preco: Number(r.preco), consumo: r.consumo == null ? null : Number(r.consumo),
         situacao: situacao.get(r.lounge.id) ?? "livre",
       }));
   }
