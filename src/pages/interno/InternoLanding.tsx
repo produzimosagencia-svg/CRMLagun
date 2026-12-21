@@ -86,16 +86,18 @@ export default function InternoLanding() {
 
   async function fetchEvents() {
     setLoading(true);
-    const [{ data: evData }, { data: clickData }] = await Promise.all([
-      (supabase as any)
-        .from('lagun_events')
-        .select('id, nome, data, dia_semana, artista, guests, tag, link, flyer_mobile_url, flyer_desktop_url, show_on_landing, display_order, sem_parceiro, ingresso_a_partir')
-        .order('show_on_landing', { ascending: false })
-        .order('display_order', { ascending: true }),
-      (supabase as any)
-        .from('link_clicks')
-        .select('event_id'),
-    ]);
+    const { data: evData } = await (supabase as any)
+      .from('lagun_events')
+      .select('id, nome, data, dia_semana, artista, guests, tag, link, flyer_mobile_url, flyer_desktop_url, show_on_landing, display_order, sem_parceiro, ingresso_a_partir')
+      .order('show_on_landing', { ascending: false })
+      .order('display_order', { ascending: true });
+    // Cliques: conta no banco, evento por evento. Baixar a tabela link_clicks
+    // inteira não serve: o PostgREST corta em 1000 linhas e vinham só os
+    // cliques mais antigos, deixando os eventos atuais zerados.
+    const clickCounts = await Promise.all(((evData ?? []) as { id: string }[]).map(async ({ id }) => {
+      const { count } = await (supabase as any).from('link_clicks').select('id', { count: 'exact', head: true }).eq('event_id', id);
+      return [id, count ?? 0] as const;
+    }));
     const [{ data: listaParceiros }, { data: vinculos }] = await Promise.all([
       (supabase as any).from('lagun_partners').select('id, nome, telefone').eq('tipo', 'parceiro').order('nome'),
       (supabase as any).from('lagun_event_partners').select('event_id, partner_id'),
@@ -107,13 +109,7 @@ export default function InternoLanding() {
     });
     setParceirosPorEvento(porEvento);
     if (evData) setEvents(evData as LandingEvent[]);
-    if (clickData) {
-      const map: Record<string, number> = {};
-      (clickData as { event_id: string }[]).forEach(({ event_id }) => {
-        map[event_id] = (map[event_id] || 0) + 1;
-      });
-      setClicks(map);
-    }
+    setClicks(Object.fromEntries(clickCounts));
     setLoading(false);
   
     const [{ data: cat }, { data: evl }] = await Promise.all([
