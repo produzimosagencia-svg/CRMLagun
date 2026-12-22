@@ -10,7 +10,8 @@
 import { dispararCarrinhos } from "./zigCarrinho.ts";
 
 const API = "https://public-api.superticket.com.br";
-const PER_PAGE = 200;
+// A Zig entrega no máximo 100 por página, mesmo pedindo mais (conferido em 2026-12-22).
+const PER_PAGE = 100;
 
 const clean = (v: unknown) => String(v ?? "").trim();
 
@@ -62,8 +63,10 @@ export async function buscarCompradores(zigEventId: string, token: string) {
 
   const first = await requestPage(1);
   const rows = [...first.items];
+  // Conta as páginas pelo que a API entregou de fato: se o teto dela mudar, nada fica para trás.
+  const porPagina = Math.min(PER_PAGE, first.items.length || PER_PAGE);
   const totalPages = first.total
-    ? Math.min(100, Math.ceil(first.total / PER_PAGE))
+    ? Math.min(300, Math.ceil(first.total / porPagina))
     : (first.items.length < PER_PAGE ? 1 : 100);
 
   if (first.total) {
@@ -72,6 +75,8 @@ export async function buscarCompradores(zigEventId: string, token: string) {
       const results = await Promise.all(pages.map(requestPage));
       for (const result of results) rows.push(...result.items);
     }
+    // Leitura incompleta vira erro visível, em vez de número menor calado (e de apagar ingresso).
+    if (rows.length < first.total) throw new Error(`Zig buyers: vieram ${rows.length} de ${first.total} pedidos`);
   } else {
     // Sem "total" na resposta: segue página a página até vir uma incompleta.
     for (let page = 2; page <= totalPages && rows.length === (page - 1) * PER_PAGE; page++) {
